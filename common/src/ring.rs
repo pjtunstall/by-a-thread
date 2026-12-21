@@ -14,12 +14,11 @@ pub struct StoredItem<T: Clone + Default> {
     pub data: T,
 }
 
-// `WireItem` ids are unambiguous within ±2^15 ticks (~9.1 min) (see `extend`);
-// choose `N` well below that.
+// `N` must be a power of 2 so that `tick & (N - 1)` is a valid slot index.
 #[derive(Clone, Debug)]
 pub struct Ring<T: Clone + Default, const N: usize> {
-    array: [StoredItem<T>; N], // N must be a power of 2, as enforced by the constructor.
-    mask: usize,               // N - 1.
+    array: [StoredItem<T>; N],
+    mask: usize, // `N - 1`.
 }
 
 impl<T, const N: usize> Ring<T, N>
@@ -62,6 +61,15 @@ where
     }
 }
 
+// `N` must be a nonzero powers of 2, as enforced by the `Ring` constructor.
+// `NetworkBuffer` asserts that `N` must be less than 2^15. Together, these
+// assertions lead to a maximum legal value of 2^14.
+//
+// `extend` maps a `WireItem` id to the unique tick from `head - 2^15` through
+// `head + 2^15 - 1` (about 9.1 min into the past or future at 60Hz). The
+// maximum 2^14 keeps a consecutive-tick buffer inside that past window and
+// leaves about 4.6 min of slack at 60Hz for late packets. Practical lengths
+// should be far smaller.
 #[derive(Clone, Debug)]
 pub struct NetworkBuffer<T: Clone + Default, const N: usize> {
     ring: Ring<T, N>,
@@ -74,6 +82,10 @@ where
     T: Clone + Default + PartialEq,
 {
     pub fn new(head: u64, tail: u64) -> Self {
+        const {
+            assert!(N < (1 << 15), "length must be less than 2^15");
+        }
+
         Self {
             ring: Ring::<T, N>::new(),
             head,
