@@ -164,13 +164,14 @@ After changing `HOST` for production, rebuild the client so the new default serv
 
 ### GitHub Actions
 
-Two workflows are used to build and deploy the stack. `Build` runs every time a commit that changes more than just documentation is pushed to GitHub. `Deploy Client` is triggered by the VPS during scheduled maintenance, and can also be initiated manually as described below.
+Two workflows are used to build and deploy the stack. `Build` runs every time a commit that changes more than just documentation is pushed to GitHub. `Deploy Client` is triggered by the VPS during scheduled maintenance, and can also be initiated manually as described below. The backend is still deployed every night; the client is published only when the latest successful `Build` is newer than the current GitHub Release.
 
 - **Build (`build.yaml`)**:
   - Runs tests.
   - Builds backend Docker images and pushes them to Docker Hub.
   - Builds client artifacts for Windows, Linux (`.deb`, `.rpm`, AppImage), and macOS, and uploads them as GitHub Actions artifacts.
 - **Deploy Client (`deploy-client.yaml`)**:
+  - Compares the latest successful `Build` on `main` with the current GitHub Release. If that build is already published, the workflow exits without downloading artifacts or pushing packages.
   - Downloads the client artifacts produced by the build workflow.
   - Uses Butler to push the client builds to itch.io (one channel per platform/package type).
   - Publishes the same artifacts to GitHub Releases under stable, version-less filenames (for stable download URLs), and duplicates each asset with the semver in the filename (for example, `ByAThread-0.2.0-linux.AppImage`) so releases stay identifiable. The latest version can then be downloaded from the stable URL (for example, `http:://github.com/pjtunstall/by-a-thread/releases/latest/download/ByAThread-linux.AppImage`).
@@ -205,7 +206,7 @@ These workflows rely on a set of GitHub secrets to populate `.env` files during 
   - Combined in `deploy-client.yaml` into `GAME=${{ secrets.ITCH_USERNAME }}/${{ secrets.ITCH_GAME }}`.
   - Identify the itch.io game target for Butler channels (`:windows`, `:linux`, `:linux-deb`, `:linux-rpm`, `:mac-*`).
 
-The `Deploy Client` workflow can be started manually from the GitHub UI (`workflow_dispatch`) or triggered by a `repository_dispatch` event of type `deploy_client`. A script running on the VPS (or any other trusted system) can call the GitHub REST API with an appropriate personal access token to send that event, which in turn causes `deploy-client.yaml` to run, push the latest client artifacts to itch.io, and publish them to GitHub Releases (stable names plus semver-named copies as described above).
+The `Deploy Client` workflow can be started manually from the GitHub UI (`workflow_dispatch`) or triggered by a `repository_dispatch` event of type `deploy_client`. A script running on the VPS (or any other trusted system) can call the GitHub REST API with an appropriate personal access token to send that event, which in turn causes `deploy-client.yaml` to run. If the latest successful client build is already published, the workflow skips the itch.io and GitHub Releases steps. Otherwise it pushes the latest client artifacts to itch.io and publishes them to GitHub Releases (stable names plus semver-named copies as described above).
 
 WARNING: If deploying manually from the GitHub UI, be sure not to let the client get out of sync with the backend!
 
@@ -219,10 +220,10 @@ The repo is not cloned on the VPS. For initial setup and deployment, see the qui
 
 **Scripts:**
 
-Three scripts run nightly on the VPS to deploy the latest back and front ends:
+Two scripts run nightly on the VPS:
 
-- **`deploy_frontend.sh`** triggers the `Deploy Client` workflow (`repository_dispatch` with `deploy_client`), which pushes client builds to itch.io and to GitHub Releases. It runs from cron as `non-root-user` at 04:01.
-- **`deploy_backend.sh`** fetches `docker-compose.yaml` and `Caddyfile` from GitHub (`main`) into `/home/non-root-user`, pulls the server image from Docker Hub, and runs `docker compose up -d` there. It runs from cron as `non-root-user` at 04:30, then reboots if `/var/run/reboot-required` exists.
+- **`deploy_frontend.sh`** triggers the `Deploy Client` workflow (`repository_dispatch` with `deploy_client`). The workflow publishes client builds to itch.io and GitHub Releases only when the latest successful `Build` is newer than the current GitHub Release. It runs from cron as `non-root-user` at 04:01.
+- **`deploy_backend.sh`** fetches `docker-compose.yaml` and `Caddyfile` from GitHub (`main`) into `/home/non-root-user`, pulls the server image from Docker Hub, and runs `docker compose up -d` there. It runs every night from cron as `non-root-user` at 04:30, then reboots if `/var/run/reboot-required` exists.
 
 **Manual deploy on the VPS:**
 
@@ -247,7 +248,7 @@ Maintainance is scheduled to run between 04:00 and 05:00 UTC. Twenty minutes bef
 | **Time (UTC)** | **Action** | **Triggered By** |
 | --- | --- | --- |
 | 04:00 | Matchmaker locks | Matchmaker clock |
-| 04:01 | Webhook fires to deploy client artifacts to itch.io and GitHub Releases | deploy_frontend.sh (Cron, root user) |
+| 04:01 | Webhook fires to deploy client artifacts if a new client build is available | deploy_frontend.sh (Cron, root user) |
 | 04:01 | OS Package Lists Downloaded | apt-daily.timer (Systemd) |
 | 04:20 | OS Security Patches Installed | apt-daily-upgrade.timer (Systemd) |
 | 04:30 | Docker Images Updated; reboot if needed | deploy_backend.sh (Cron, non-root-user) |
