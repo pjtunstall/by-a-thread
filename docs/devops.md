@@ -191,11 +191,11 @@ These workflows rely on a set of GitHub secrets to populate `.env` files during 
 
 - **`DOCKERHUB_USERNAME`**
   - Used in `build.yaml` to:
-    - Log in to Docker Hub via `docker/login-action@v3`.
+    - Log in to Docker Hub via `docker/login-action@v4`.
     - Populate `GAME_IMAGE` in `.env.matchmaker` as `${DOCKERHUB_USERNAME}/server-image:latest`, so the matchmaker launches game servers from the correct image.
 
 - **`DOCKERHUB_TOKEN`**
-  - Used in `build.yaml` as the password for `docker/login-action@v3`.
+  - Used in `build.yaml` as the password for `docker/login-action@v4`.
   - Grants the workflow permission to push `server-image` and `matchmaker-image` tags to Docker Hub.
 
 - **`BUTLER_API_KEY`**
